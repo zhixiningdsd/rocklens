@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="620" viewBox="0 0 860 620" font-family="Microsoft YaHei, SimHei, sans-serif">
+<!-- STONE-MIRROR:frame field_mm=1.8 field_px=418 scalebar_mm=0.5 -->
+<rect width="860" height="620" fill="#ffffff"/>
+<rect x="36" y="36" width="788" height="548" fill="none" stroke="#111" stroke-width="2"/>
+<g id="field">
+<circle cx="255.0" cy="255.0" r="209.0" fill="#fcfcfc" stroke="#111" stroke-width="2.4"/>
+<line x1="150.5" y1="46" x2="150.5" y2="464" stroke="#dfe6ee" stroke-width="0.8"/>
+<line x1="46" y1="150.5" x2="464" y2="150.5" stroke="#dfe6ee" stroke-width="0.8"/>
+<line x1="255.0" y1="46" x2="255.0" y2="464" stroke="#dfe6ee" stroke-width="0.8"/>
+<line x1="46" y1="255.0" x2="464" y2="255.0" stroke="#dfe6ee" stroke-width="0.8"/>
+<line x1="359.5" y1="46" x2="359.5" y2="464" stroke="#dfe6ee" stroke-width="0.8"/>
+<line x1="46" y1="359.5" x2="464" y2="359.5" stroke="#dfe6ee" stroke-width="0.8"/>
+</g>
+<text x="46" y="490" font-size="12" fill="#8a94a6">描摹顺序：外轮廓 → 主要相边界 → 次要相 → 内部构造 → 编号图例</text>
+<g id="scalebar" class="scalebar">
+<rect x="46.0" y="524" width="23.2" height="8" fill="#111" stroke="#111" stroke-width="1"/>
+<rect x="69.2" y="524" width="23.2" height="8" fill="#ffffff" stroke="#111" stroke-width="1"/>
+<rect x="92.4" y="524" width="23.2" height="8" fill="#111" stroke="#111" stroke-width="1"/>
+<rect x="115.7" y="524" width="23.2" height="8" fill="#ffffff" stroke="#111" stroke-width="1"/>
+<rect x="138.9" y="524" width="23.2" height="8" fill="#111" stroke="#111" stroke-width="1"/>
+<text x="172.1" y="533" font-size="13" fill="#111">0.5 mm</text>
+</g>
+<g id="legend">
+<text x="490" y="50" font-size="14" fill="#111" font-weight="bold">图例</text>
+<rect x="490" y="76" width="22" height="16" fill="none" stroke="#111" stroke-width="1"/>
+<text x="496" y="89" font-size="12" fill="#111">1</text>
+<text x="520" y="89" font-size="13" fill="#111">Qz</text>
+<rect x="490" y="102" width="22" height="16" fill="none" stroke="#111" stroke-width="1"/>
+<text x="496" y="115" font-size="12" fill="#111">2</text>
+<text x="520" y="115" font-size="13" fill="#111">Pl</text>
+<rect x="490" y="128" width="22" height="16" fill="none" stroke="#111" stroke-width="1"/>
+<text x="496" y="141" font-size="12" fill="#111">3</text>
+<text x="520" y="141" font-size="13" fill="#111">Bt</text>
+<rect x="490" y="154" width="22" height="16" fill="none" stroke="#111" stroke-width="1"/>
+<text x="496" y="167" font-size="12" fill="#111">4</text>
+<text x="520" y="167" font-size="13" fill="#111">Op</text>
+</g>
+<g id="titleblock" class="titleblock">
+<rect x="504" y="488" width="310" height="86" fill="#fff" stroke="#111" stroke-width="1.6"/>
+<text x="512" y="506" font-size="11" fill="#5b6474">样品/薄片号</text>
+<text x="604" y="506" font-size="12" fill="#111">Th-03</text>
+<text x="512" y="521" font-size="11" fill="#5b6474">对象</text>
+<text x="604" y="521" font-size="12" fill="#111">薄片素描</text>
+<text x="512" y="536" font-size="11" fill="#5b6474">放大倍数/视域</text>
+<text x="604" y="536" font-size="12" fill="#111">10x/10x</text>
+<text x="512" y="551" font-size="11" fill="#5b6474">偏光条件</text>
+<text x="604" y="551" font-size="12" fill="#111">正交偏光</text>
+<text x="512" y="566" font-size="11" fill="#5b6474">绘图人 / 日期</text>
+<text x="604" y="566" font-size="12" fill="#111">学生 / 2026-11-22</text>
+</g>
+<text x="40" y="578" font-size="10" fill="#b0b8c6">AI 辅助生成骨架 · 细节须本人观测后补绘 · 需核验</text>
+</svg>
