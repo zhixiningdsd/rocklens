@@ -36,6 +36,8 @@ for c in [u"图 1", u"图 2", u"图 3", u"github.com/zhixiningdsd/rocklens",
           u"技能广场", u"夸克网盘", u"TeleAgent", u"审核通过"]:
     assert c in full, u"正文缺 " + c
 assert u"审核中" not in full, u"仍有审核中字样"
+cap1 = [t for t in texts if t.startswith(u"图 1")]
+assert cap1 and u"我的技能" in cap1[0] and u"技能广场" in cap1[0], u"图 1 图注未写上下两联"
 
 ban = ["v0.1", "v0.2", u"已完成", u"完成度", u"更新", u"本次提交", u"复赛", u"初赛",
        u"演示方案", u"待补", u"待填", ".py", "scripts/", "SKILL"]
