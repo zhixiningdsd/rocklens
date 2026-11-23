@@ -5,7 +5,10 @@ from docx import Document
 from docx.oxml.ns import qn
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DOCX = os.path.join(ROOT, u"提交", u"石镜RockLens-石镜团队.docx")
+_c = [os.path.join(ROOT, u"提交", n) for n in os.listdir(os.path.join(ROOT, u"提交"))
+      if n.endswith(".docx") and not n.startswith("~$")]
+assert len(_c) == 1, _c
+DOCX = _c[0]
 
 z = zipfile.ZipFile(DOCX)
 assert z.testzip() is None, "zip 损坏"
@@ -36,6 +39,8 @@ for c in [u"图 1", u"图 2", u"图 3", u"github.com/zhixiningdsd/rocklens",
           u"技能广场", u"夸克网盘", u"TeleAgent", u"审核通过"]:
     assert c in full, u"正文缺 " + c
 assert u"审核中" not in full, u"仍有审核中字样"
+for w in [u"访谈", u"前期准备", u"实验课的教师", u"科研训练的导师"]:
+    assert w in full, u"正文缺 " + w
 cap1 = [t for t in texts if t.startswith(u"图 1")]
 assert cap1 and u"我的技能" in cap1[0] and u"技能广场" in cap1[0], u"图 1 图注未写上下两联"
 
