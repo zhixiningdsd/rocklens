@@ -1,27 +1,56 @@
 # -*- coding: utf-8 -*-
-import sys, zipfile, re
+"""验收 提交/石镜RockLens-石镜团队.docx：结构、封面、图、表、禁词、分页。"""
+import os, re, sys, zipfile
 from docx import Document
-P = r"F:\ws\地质学\石镜\提交\石镜RockLens-石镜团队.docx"
-z = zipfile.ZipFile(P)
-bad = z.testzip()
-print("zip.testzip:", bad)
-rels = [n for n in z.namelist() if n.endswith(".rels")]
-nullhit = []
-for n in rels:
-    t = z.read(n).decode("utf-8", "ignore")
-    if "NULL" in t:
-        nullhit.append(n)
-print("rels 含 NULL:", nullhit if nullhit else "无")
-doc = Document(P)
-paras = [p.text.strip() for p in doc.paragraphs]
-heads = [t for t in paras if re.match(r"^[一二三四五六七]、", t)]
-print("节标题:", heads)
-full = "\n".join(paras) + "\n" + "\n".join(c.text for tb in doc.tables for row in tb.rows for c in row.cells)
-ban = ["v0.1","v0.2","已完成","完成度","更新","本次提交","复赛","初赛","演示方案","待补","待填"]
-print("禁词命中:", [s for s in ban if s in full] or "无")
-# 封面字段
-for k in ["作品名称","团队名称","负责人","组员","学院","学业学习类"]:
-    hit = [t for t in paras[:20] if k in t]
-    print("封面", k, ":", hit[0][:70] if hit else "缺失")
-print("表格行数:", [len(tb.rows) for tb in doc.tables])
-print("字符数:", len(full))
+from docx.oxml.ns import qn
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DOCX = os.path.join(ROOT, u"提交", u"石镜RockLens-石镜团队.docx")
+
+z = zipfile.ZipFile(DOCX)
+assert z.testzip() is None, "zip 损坏"
+rels = z.read("word/_rels/document.xml.rels").decode("utf-8")
+assert "NULL" not in rels, "rels 里还有 NULL 引用"
+
+doc = Document(DOCX)
+paras = doc.paragraphs
+texts = [p.text.strip() for p in paras]
+full = "\n".join(texts)
+
+secs = [t for t in texts if re.match(u"^[一二三四五六七]、", t)]
+need_secs = [u"一、需求痛点", u"二、创意思路", u"三、预期功能",
+             u"四、现有进度与使用流程", u"五、应用价值", u"六、安全风险说明", u"七、AI 使用声明"]
+assert secs == need_secs, secs
+
+subs = [t for t in texts if re.match(u"^（[一二三四五六]）", t)]
+for s in [u"（四）与同类学习型 skill 的差异", u"（五）可行性分析", u"（六）分阶段推进",
+          u"（一）已经具备", u"（二）正在进行", u"（三）一次使用中学生做什么", u"（四）输出样例"]:
+    assert s in subs, u"缺子标题 " + s
+
+cover = [u"作品名称：石镜", u"团队名称：等鲸鲸吃点白饭", u"叶辰宇", u"地球科学学院",
+         u"组员：叶家兴", u"学业学习类：☑"]
+for c in cover:
+    assert c in full, u"封面缺 " + c
+
+for c in [u"图 1", u"图 2", u"图 3", u"github.com/zhixiningdsd/rocklens",
+          u"技能广场", u"夸克网盘", u"TeleAgent"]:
+    assert c in full, u"正文缺 " + c
+
+ban = ["v0.1", "v0.2", u"已完成", u"完成度", u"更新", u"本次提交", u"复赛", u"初赛",
+       u"演示方案", u"待补", u"待填", ".py", "scripts/", "SKILL"]
+hit = [b for b in ban if b in full]
+assert not hit, u"禁词命中: %r" % hit
+
+assert len(doc.inline_shapes) == 3, "图数 %d" % len(doc.inline_shapes)
+assert len(doc.tables) == 4, "表数 %d" % len(doc.tables)
+assert [len(t.rows) for t in doc.tables] == [4, 7, 7, 9], [len(t.rows) for t in doc.tables]
+
+body = doc.element.body.xml
+assert body.count(u'w:type="page"') == 0, "仍有手动分页符"
+assert body.count("<w:pageBreakBefore") == 1, "pageBreakBefore 数量异常"
+
+chars = sum(len(t) for t in texts) + sum(len(c.text) for t in doc.tables for r in t.rows for c in r.cells)
+print("paragraphs:", len(paras), "chars:", chars, "size:", os.path.getsize(DOCX))
+print("tables:", [len(t.rows) for t in doc.tables], "images:", len(doc.inline_shapes))
+print("sections:", secs)
+print("CHECK OK")
