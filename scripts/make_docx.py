@@ -21,7 +21,7 @@ from docx.text.paragraph import Paragraph
 
 TEMPLATE = r"C:\Users\ZhiXin\Downloads\ai作品竞赛封面模板(3)(1).docx"
 OUTDIR = r"F:\ws\地质学\石镜\提交"
-OUT = os.path.join(OUTDIR, "石镜RockLens-石镜团队.docx")
+OUT = os.environ.get("ROCKLENS_OUT") or os.path.join(OUTDIR, "石镜RockLens-石镜团队.docx")
 TMP = os.path.join(OUTDIR, ".template_fixed.docx")
 
 WORK = "石镜（RockLens）——地质实验课 AI 助教与制图员"
@@ -258,7 +258,8 @@ def check():
             "一、需求痛点", "二、创意思路", "三、预期功能", "四、应用价值", "五、安全风险说明", "六、AI 使用声明"]
     miss = [n for n in need if n not in full]
     ban = ["v0.1", "v0.2", "已完成", "完成度", "更新", "本次提交", "复赛", "初赛", "演示方案",
-           "待补", "（待填）", "待填", "一句话：", "一句话定位", "痛点不是", "空白就在于"]
+           "待补", "（待填）", "待填", "一句话：", "一句话定位", "痛点不是", "空白就在于",
+           "SKILL", "references/", "scripts/", ".py", "annotate", "sketch_", "SVG"]
     bad = [s for s in ban if s in full]
     md = io.open(MD, encoding="utf-8").read()
     md_bad = [s for s in ["——", "一句话：", "不是…是", "·"] if s in md]
@@ -276,7 +277,7 @@ def check():
         errs.append("md 仍有 AI 味")
     if len(doc.tables) != 3:
         errs.append("表格数不是3")
-    if not (3400 <= n <= 4600):
+    if not (3800 <= n <= 5600):
         errs.append("字符数越界")
     if errs:
         print("FAIL:", "；".join(errs))
