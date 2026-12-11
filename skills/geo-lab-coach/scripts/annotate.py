@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""在照片上生成圈注覆盖层（SVG），原图不改、不重编码。
+"""为照片生成编号标注，保留原图。
+
+默认 --tier auto：Windows 有 PowerShell 且输入为 PNG/JPEG/BMP 时优先生成位图；
+否则有 --out 时生成 SVG，剩余情况生成 Markdown 方位表。
+--tier 1 强制尝试 Windows 位图，失败后尝试 SVG。
+--tier 2 强制尝试跨平台 SVG，--tier 3 直接生成跨平台 Markdown 方位表。
+位图默认写到原图旁的 <原图名>_numbered.png，可用 --numbered 指定路径。
 
 用法：
   python annotate.py --img thin.jpg --marks marks.json --out thin.annotated.svg --md thin.marks.md
@@ -21,8 +27,12 @@ marks.json 支持两种写法：
 """
 import argparse
 import json
+import math
 import os
+import shutil
+import subprocess
 import sys
+import tempfile
 
 FONT = "'Noto Sans CJK SC','Microsoft YaHei','PingFang SC',sans-serif"
 
@@ -42,7 +52,7 @@ def load_marks(path):
         return title, marks, size
     if isinstance(data, list):
         return "", data, None
-    raise SystemExit("marks.json 必须是对象或数组")
+    raise ValueError("marks.json 必须是对象或数组")
 
 
 def href_for(img, out_dir):
@@ -167,58 +177,317 @@ def to_md(marks, title):
     return "\n".join(out)
 
 
+def find_powershell():
+    if os.name == "nt":
+        return shutil.which("powershell") or shutil.which("pwsh")
+    return None
+
+
+def check_output(path, img):
+    if img and (os.path.normcase(os.path.realpath(path)) ==
+                os.path.normcase(os.path.realpath(img)) or
+                (os.path.exists(path) and os.path.exists(img) and os.path.samefile(path, img))):
+        raise ValueError("输出路径指向原图")
+
+
+def write_output(path, content, img):
+    check_output(path, img)
+    # v2.2.1：改用同级显式暂存（tempfile.TemporaryDirectory 在本机报 WinError 5）。
+    target = os.path.abspath(path)
+    os.makedirs(os.path.dirname(target) or ".", exist_ok=True)
+    staged = target + ".part"
+    try:
+        with open(staged, "w", encoding="utf-8", newline="\n") as f:
+            f.write(content)
+        os.replace(staged, target)
+    finally:
+        try:
+            if os.path.isfile(staged):
+                os.remove(staged)
+        except OSError:
+            pass
+
+
+def mark_position(mark):
+    # 箭头以箭头尖端为锚点，与 SVG 编号位置一致。
+    x, y = mark.get("x", 0.5), mark.get("y", 0.5)
+    if mark.get("type") == "arrow":
+        x, y = mark.get("to_x", x), mark.get("to_y", y)
+    x, y = float(x), float(y)
+    if not (math.isfinite(x) and math.isfinite(y)):
+        raise ValueError("坐标必须是有限数值")
+    return x, y
+
+
+DRAW_NUMBERED = r"""
+$ErrorActionPreference = 'Stop'
+try {
+    Add-Type -AssemblyName System.Drawing
+    $job = [Console]::In.ReadToEnd() | ConvertFrom-Json
+    [IO.File]::Copy($job.img, $job.copy)
+    $source = [Drawing.Bitmap]::new([string]$job.copy)
+    try {
+        $bitmap = [Drawing.Bitmap]::new($source.Width, $source.Height)
+        try {
+            $g = [Drawing.Graphics]::FromImage($bitmap)
+            try {
+                $g.DrawImageUnscaled($source, 0, 0)
+                $g.SmoothingMode = [Drawing.Drawing2D.SmoothingMode]::AntiAlias
+                $g.TextRenderingHint = [Drawing.Text.TextRenderingHint]::AntiAliasGridFit
+                $r = [Math]::Min([Math]::Max(18, [Math]::Round($bitmap.Width * 0.022)),
+                                 [Math]::Min($bitmap.Width, $bitmap.Height) / 2.0)
+                $font = [Drawing.Font]::new('Microsoft YaHei', [single]($r * 0.95),
+                    [Drawing.FontStyle]::Bold, [Drawing.GraphicsUnit]::Pixel)
+                if ($font.Name -ne 'Microsoft YaHei') {
+                    $font.Dispose()
+                    $font = [Drawing.Font]::new('Arial', [single]($r * 0.95),
+                        [Drawing.FontStyle]::Bold, [Drawing.GraphicsUnit]::Pixel)
+                }
+                $format = [Drawing.StringFormat]::new()
+                $pen = [Drawing.Pen]::new([Drawing.Color]::Black, [single]([Math]::Max(2, $r / 8)))
+                try {
+                    if ($font.Name -notin @('Microsoft YaHei', 'Arial')) {
+                        throw 'Microsoft YaHei or Arial is unavailable'
+                    }
+                    $format.Alignment = [Drawing.StringAlignment]::Center
+                    $format.LineAlignment = [Drawing.StringAlignment]::Center
+                    foreach ($mark in $job.marks) {
+                        $x = [double]$mark.x
+                        $y = [double]$mark.y
+                        if (-not $job.pixels) {
+                            $x *= $bitmap.Width
+                            $y *= $bitmap.Height
+                        }
+                        $x = [Math]::Min([Math]::Max($x, $r), $bitmap.Width - $r)
+                        $y = [Math]::Min([Math]::Max($y, $r), $bitmap.Height - $r)
+                        $box = [Drawing.RectangleF]::new(($x - $r), ($y - $r), ($r * 2), ($r * 2))
+                        $g.FillEllipse([Drawing.Brushes]::White, $box)
+                        $g.DrawEllipse($pen, $box.X, $box.Y, $box.Width, $box.Height)
+                        $g.DrawString([string]$mark.n, $font, [Drawing.Brushes]::Black, $box, $format)
+                        if ($mark.tag) {
+                            $tagWidth = $g.MeasureString([string]$mark.tag, $font).Width
+                            $tagX = $box.Right
+                            if ($tagX + $tagWidth -gt $bitmap.Width) {
+                                $tagX = [Math]::Max(0, $box.Left - $tagWidth)
+                            }
+                            $tagBox = [Drawing.RectangleF]::new($tagX, ($y - $r * 0.65),
+                                $tagWidth, ($r * 1.3))
+                            $g.FillRectangle([Drawing.Brushes]::White, $tagBox)
+                            $g.DrawString([string]$mark.tag, $font, [Drawing.Brushes]::Black,
+                                $tagBox, $format)
+                        }
+                    }
+                } finally {
+                    $pen.Dispose()
+                    $format.Dispose()
+                    $font.Dispose()
+                }
+            } finally { $g.Dispose() }
+            $bitmap.Save([string]$job.output, [Drawing.Imaging.ImageFormat]::Png)
+        } finally { $bitmap.Dispose() }
+    } finally { $source.Dispose() }
+} catch {
+    [Console]::Error.WriteLine($_.Exception.Message)
+    exit 1
+}
+"""
+
+
+def draw_numbered(powershell, img, path, marks, pixels):
+    check_output(path, img)
+    points = []
+    for i, mark in enumerate(marks):
+        x, y = mark_position(mark)
+        number = str(mark.get("n", i + 1))
+        number = number.translate(str.maketrans("①②③④⑤⑥⑦⑧⑨", "123456789"))
+        tag = number if number.startswith("S") and number[1:].isascii() and number[1:].isdigit() else ""
+        points.append({"x": x, "y": y, "n": number[1:] if tag else number, "tag": tag})
+    # v2.2.1：不用 TemporaryDirectory（本机实测 WinError 5），改用同级显式暂存文件。
+    parent = os.path.dirname(os.path.abspath(path)) or "."
+    os.makedirs(parent, exist_ok=True)
+    staged = os.path.abspath(path) + ".part"
+    copy_src = os.path.abspath(path) + ".src"
+    job = {"img": os.path.abspath(img), "copy": copy_src,
+           "output": staged, "marks": points, "pixels": pixels}
+    try:
+        result = subprocess.run([powershell, "-NoProfile", "-Command", DRAW_NUMBERED],
+                                input=json.dumps(job), encoding="utf-8", errors="replace",
+                                capture_output=True, timeout=60)
+        if result.returncode or not os.path.isfile(staged):
+            raise RuntimeError(result.stderr.strip() or "PowerShell 未生成 PNG")
+        os.replace(staged, path)
+    finally:
+        for p in (staged, copy_src):
+            try:
+                if os.path.isfile(p):
+                    os.remove(p)
+            except OSError:
+                pass
+
+
+def md_cell(value):
+    return str(value if value is not None else "").replace("\\", "\\\\").replace("|", "\\|").replace(
+        "\r\n", "<br>").replace("\n", "<br>").replace("\r", "<br>")
+
+
+def anchor_table(marks, title, width, height, pixels):
+    cells = (("左上", "中上", "右上"), ("左中", "中心", "右中"), ("左下", "中下", "右下"))
+    rows = ["# " + md_cell(title or "方位锚点"), "",
+            "| 编号 | 九宫格方位 | 钟面方位 | 相对位置百分比 | 显著外观特征 |",
+            "|---|---|---|---|---|"]
+    for i, mark in enumerate(marks):
+        try:
+            x, y = mark_position(mark)
+            if pixels:
+                x, y = x / width, y / height
+            col = 0 if x < 1 / 3 else 1 if x < 2 / 3 else 2
+            row = 0 if y < 1 / 3 else 1 if y < 2 / 3 else 2
+            sector = cells[row][col]
+            angle = math.atan2(x - 0.5, 0.5 - y)
+            hour = math.floor(angle * 6 / math.pi + 0.5) % 12 or 12
+            clock = "中心" if (x, y) == (0.5, 0.5) else "%d 点方向" % hour
+            position = "x=%.1f%%, y=%.1f%%" % (x * 100, y * 100)
+        except (ValueError, TypeError, OverflowError):
+            sector = clock = position = ""
+        feature = " — ".join(str(mark[key]) for key in ("label", "description", "note")
+                             if mark.get(key))
+        rows.append("| %s | %s | %s | %s | %s |" %
+                    (md_cell(mark.get("n", i + 1)), sector, clock, position, md_cell(feature)))
+    return "\n".join(rows) + "\n"
+
+
+def reason(error):
+    return " ".join(str(error).split())[:250] or type(error).__name__
+
+
+def output_svg(args, marks, title, width, height):
+    if not args.out:
+        raise ValueError("缺少 --out")
+    if args.grid:
+        if args.grid < 0:
+            raise ValueError("--grid 需为正整数")
+        svg = build_grid(args.grid, width, height)
+    else:
+        if not args.img or not os.path.isfile(args.img):
+            raise ValueError("找不到原图")
+        svg = build_svg(args.img, marks, width, height, args.pixels, title,
+                        os.path.dirname(os.path.abspath(args.out)))
+    write_output(args.out, svg, args.img)
+
+
 def main():
-    ap = argparse.ArgumentParser(description="照片圈注覆盖层（SVG）")
+    ap = argparse.ArgumentParser(description="照片编号位图、SVG 覆盖层或方位锚点表")
     ap.add_argument("--img", help="原图路径（不修改）")
     ap.add_argument("--marks", help="标注 JSON")
-    ap.add_argument("--out", required=True, help="输出 SVG")
-    ap.add_argument("--md", help="同时输出标注清单 Markdown")
+    ap.add_argument("--out", help="输出 SVG")
+    ap.add_argument("--md", help="输出 Markdown")
     ap.add_argument("--size", help="画布 WxH，如 1200x900；默认从 marks 或 1200x900")
     ap.add_argument("--pixels", action="store_true", help="坐标按像素读")
     ap.add_argument("--grid", type=int, default=0, help="只出 N×N 九宫格参考图")
     ap.add_argument("--title", default="", help="图题")
-    args = ap.parse_args()
-
-    width, height = 1200, 900
-    if args.size:
-        try:
-            width, height = [int(v) for v in args.size.lower().split("x")]
-        except ValueError:
-            raise SystemExit("--size 需形如 1200x900")
-
-    out_dir = os.path.dirname(os.path.abspath(args.out)) or "."
-
-    if args.grid:
-        svg = build_grid(args.grid, width, height)
-        with open(args.out, "w", encoding="utf-8") as f:
-            f.write(svg)
-        print("grid %dx%d -> %s" % (args.grid, args.grid, args.out))
+    ap.add_argument("--tier", choices=("auto", "1", "2", "3"), default="auto")
+    ap.add_argument("--numbered", help="输出编号 PNG")
+    try:
+        args = ap.parse_args()
+    except SystemExit as error:
+        if error.code:
+            print(anchor_table([], "", 1200, 900, False), end="")
+            print("TIER=3 OUT=stdout")
         return
 
-    if not args.img or not args.marks:
-        raise SystemExit("需要 --img 与 --marks（或用 --grid）")
-    if not os.path.exists(args.img):
-        raise SystemExit("找不到原图：%s" % args.img)
+    marks, title, size = [], args.title, None
+    if args.marks:
+        try:
+            loaded_title, loaded_marks, size = load_marks(args.marks)
+            if not isinstance(loaded_marks, list):
+                raise ValueError("marks 必须是数组")
+            marks = [mark for mark in loaded_marks if isinstance(mark, dict)]
+            title = title or loaded_title
+        except Exception as error:
+            print("marks: " + reason(error))
 
-    title, marks, size = load_marks(args.marks)
-    title = args.title or title
-    if size and not args.size and isinstance(size, (list, tuple)) and len(size) == 2:
-        width, height = int(size[0]), int(size[1])
-    if not marks:
-        raise SystemExit("marks 为空")
+    width, height = 1200, 900
+    try:
+        dimensions = args.size.lower().split("x") if args.size else size
+        if dimensions is not None:
+            w, h = map(int, dimensions)
+            if w <= 0 or h <= 0:
+                raise ValueError("宽高须为正整数")
+            width, height = w, h
+    except (ValueError, TypeError, OverflowError) as error:
+        print("size: " + reason(error))
 
-    svg = build_svg(args.img, marks, width, height, args.pixels, title, out_dir)
-    with open(args.out, "w", encoding="utf-8") as f:
-        f.write(svg)
+    powershell = None
+    try:
+        if args.tier in ("auto", "1") and not args.grid:
+            powershell = find_powershell()
+    except Exception as error:
+        print("PowerShell: " + reason(error))
+    tier = args.tier
+    if tier == "auto":
+        supported = args.img and os.path.splitext(args.img)[1].lower() in (".png", ".jpg", ".jpeg", ".bmp")
+        tier = "1" if supported and powershell else "2" if args.out else "3"
+    if tier == "1" and args.grid:
+        tier = "2"
 
-    if args.md:
-        with open(args.md, "w", encoding="utf-8") as f:
-            f.write(to_md(marks, title))
+    output = "stdout"
+    if tier == "1":
+        try:
+            if not powershell:
+                raise RuntimeError("PowerShell 不可用")
+            if not args.img:
+                raise ValueError("缺少 --img")
+            numbered = args.numbered or os.path.splitext(args.img)[0] + "_numbered.png"
+            draw_numbered(powershell, args.img, numbered, marks, args.pixels)
+            output = numbered
+        except Exception as error:
+            print("tier=2 (tier1 failed: %s)" % reason(error))
+            tier = "2"
+        else:
+            if args.out:
+                try:
+                    if os.path.normcase(os.path.realpath(args.out)) == os.path.normcase(os.path.realpath(numbered)):
+                        raise ValueError("--out 与 --numbered 指向同一路径")
+                    output_svg(args, marks, title, width, height)
+                except Exception as error:
+                    print("SVG: " + reason(error))
 
-    print("annotated %d marks -> %s" % (len(marks), args.out))
-    if args.md:
-        print("legend -> %s" % args.md)
+    if tier == "2":
+        try:
+            output_svg(args, marks, title, width, height)
+            output = args.out
+            if args.grid:
+                print("grid %dx%d -> %s" % (args.grid, args.grid, args.out))
+            else:
+                print("annotated %d marks -> %s" % (len(marks), args.out))
+        except Exception as error:
+            print("tier=3 (tier2 failed: %s)" % reason(error))
+            tier = "3"
+
+    if tier == "3":
+        table = anchor_table(marks, title, width, height, args.pixels)
+        if args.md:
+            try:
+                write_output(args.md, table, args.img)
+                output = args.md
+            except Exception as error:
+                print("Markdown: " + reason(error))
+        if output == "stdout":
+            print(table, end="")
+    elif args.md and not args.grid:
+        try:
+            if os.path.normcase(os.path.realpath(args.md)) in {
+                    os.path.normcase(os.path.realpath(path)) for path in (output, args.out) if path}:
+                raise ValueError("--md 与图形输出指向同一路径")
+            write_output(args.md, to_md(marks, title), args.img)
+            print("legend -> %s" % args.md)
+        except Exception as error:
+            print("Markdown: " + reason(error))
+
+    print("TIER=%s OUT=%s" % (tier, output))
 
 
 if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="backslashreplace")
     main()

@@ -41,7 +41,7 @@ def build(args):
     parts = []
     parts.append('<?xml version="1.0" encoding="UTF-8"?>')
     parts.append('<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d" font-family="Microsoft YaHei, SimHei, sans-serif">' % (w, h, w, h))
-    parts.append('<!-- STONE-MIRROR:frame field_mm=%s field_px=%d scalebar_mm=%s -->' % (args.field_mm, field_px, bar_mm))
+    parts.append('<!-- STONE-MIRROR:frame field_mm=%s field_px=%d scalebar_mm=%s placeholder=%s -->' % (args.field_mm, field_px, bar_mm, 'yes' if args.placeholder else 'no'))
     parts.append('<rect width="%d" height="%d" fill="#ffffff"/>' % (w, h))
     parts.append('<rect x="%d" y="%d" width="%d" height="%d" fill="none" stroke="#111" stroke-width="2"/>' % (margin, margin, w - 2 * margin, h - 2 * margin))
 
@@ -73,6 +73,8 @@ def build(args):
         fill = "#111" if i % 2 == 0 else "#ffffff"
         parts.append('<rect x="%.1f" y="%d" width="%.1f" height="8" fill="%s" stroke="#111" stroke-width="1"/>' % (fx + i * seg, sb_y, seg, fill))
     parts.append('<text x="%.1f" y="%d" font-size="13" fill="#111">%s mm</text>' % (fx + bar_px + 10, sb_y + 9, bar_mm))
+    if args.placeholder:
+        parts.append('<text x="%d" y="%d" font-size="14" fill="#c0392b" font-weight="bold">比例尺待实测</text>' % (fx, sb_y + 30))
     parts.append('</g>')
 
     # 图例
@@ -97,7 +99,7 @@ def build(args):
     rows = [
         ("样品/薄片号", args.sample),
         ("对象", args.title),
-        ("放大倍数/视域", args.mag if args.mag else ("物方 " + str(args.field_mm) + " mm")),
+        ("放大倍数/视域", (args.mag if args.mag else ("物方 " + str(args.field_mm) + " mm")) + ("（待实测）" if args.placeholder else "")),
         ("偏光条件", args.pol),
         ("绘图人 / 日期", (args.author + " / " + datetime.date.today().isoformat())),
     ]
@@ -119,6 +121,7 @@ def main():
     ap.add_argument("--w", type=int, default=860)
     ap.add_argument("--h", type=int, default=620)
     ap.add_argument("--field-mm", type=float, default=1.8, help="物方视域直径/边长（mm）")
+    ap.add_argument("--placeholder", action="store_true", help="视域未实测：图上印「比例尺待实测」，供 sketch_check 记 WARN")
     ap.add_argument("--shape", choices=["circle", "rect"], default="circle")
     ap.add_argument("--grid", type=int, default=4)
     ap.add_argument("--title", default="素描")
@@ -132,7 +135,8 @@ def main():
     with open(args.out, "w", encoding="utf-8") as f:
         f.write(svg)
     print("written: " + args.out)
-    print("field_mm=%s  scalebar=%s mm" % (args.field_mm, pick_scale(args.field_mm)))
+    print("field_mm=%s  scalebar=%s mm%s" % (args.field_mm, pick_scale(args.field_mm),
+          "  PLACEHOLDER=比例尺待实测" if args.placeholder else ""))
 
 
 if __name__ == "__main__":

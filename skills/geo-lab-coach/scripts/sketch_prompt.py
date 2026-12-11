@@ -15,6 +15,7 @@
 from __future__ import print_function
 
 import argparse
+import re
 import sys
 
 KINDS = {
@@ -60,6 +61,67 @@ POL = {
 POL_ZH = {"ppl": "单偏光", "xpl": "正交偏光", "cono": "锥光"}
 
 
+MINERAL_GUIDE = {
+    "Qz": ("石英", ("依照片描他形粒界", "可见包裹体用细轮廓", "不画解理")),
+    "Pl": ("斜长石", ("依照片描板状或他形截面", "可见聚片双晶用平行细线", "环带只沿实见界线描绘")),
+    "Kfs": ("钾长石", ("按实见粒界描板状或他形轮廓", "可见卡式双晶只描分界", "可见条纹长石沿条纹描细线")),
+    "Mc": ("微斜长石", ("按照片勾粒界", "可见格子双晶画两组交叉细线", "格纹止于实见范围")),
+    "Ms": ("白云母", ("按实见边界描片状截面", "可见底面解理画一组平行细线", "不用阴影表现片层")),
+    "Bt": ("黑云母", ("按实见边界描片状截面", "可见底面解理画一组细线", "不用黑填表现吸收色")),
+    "Hbl": ("普通角闪石", ("依照片描长柱或横截面", "横截面可见两组斜交解理时沿实测方向画细线", "不补齐被遮挡的棱角")),
+    "Aug": ("普通辉石", ("依照片描短柱或粒状截面", "可见近直交解理用细直线", "不把裂纹画成解理")),
+    "Ol": ("橄榄石", ("按实见轮廓描粒状截面", "不规则裂纹用细折线", "蛇纹石化边界仅在可见时描出")),
+    "Cal": ("方解石", ("按实见粒界勾轮廓", "可见菱面体解理用细直线", "可见双晶沿实际带界描绘")),
+    "Dol": ("白云石", ("可见菱形截面依实际轮廓描绘", "可见解理用细直线", "不把不规则颗粒修成菱形")),
+    "Chl": ("绿泥石", ("依实见轮廓画片状或集合体", "可见底面解理用细线", "仅在可辨时画与黑云母的交界")),
+    "Ep": ("绿帘石", ("按实际粒界画柱状或粒状截面", "可见解理沿实际方向画细线", "不以阴影表示突起")),
+    "Grt": ("石榴石", ("按实见外形描等轴或多边形截面", "可见裂纹和包裹体用细线", "不补画解理")),
+    "Tur": ("电气石", ("横截面可见圆角三角形时贴边描绘", "长轴截面沿实际柱状轮廓描绘", "可见环带用细线")),
+    "Zrn": ("锆石", ("用细线勾小颗粒实际轮廓", "可见环带沿带界描绘", "不凭空补放射晕")),
+    "Ap": ("磷灰石", ("只在实见时画六边形截面", "柱状截面按实际边界描绘", "不补画端部晶面")),
+    "Tlc": ("滑石", ("按照片勾片状集合体边缘", "可见底面解理用细平行线", "不把集合体细分成假想晶片")),
+    "Srp": ("蛇纹石", ("依实见边界勾集合体", "可见网纹沿实际网脉描绘", "可见纤维沿实见方向画细线")),
+    "Gp": ("石膏", ("按实见板状或纤维状轮廓描绘", "可见解理用细线", "可见双晶仅描实际接合界")),
+    "Opq": ("不透明金属矿物", ("按实际粒界画闭合轮廓", "用引线和图例标记不透明", "内部留白，禁止黑填")),
+}
+
+ANTI_DRIFT = (
+    "严格对齐原镜下照片的晶界布局与颗粒相对位置",
+    "只绘制照片中确实可见的特征，禁止凭空补画解理、双晶、环带",
+    "强制正投影、无阴影、无立体感，保留 AI 辅助底图水印与待实测比例尺占位",
+)
+
+
+def mineral_guidance(prelim):
+    entries = [entry for entry in re.split(r"[,，\s]+", prelim.strip()) if entry]
+    candidates = []
+    guides = []
+    for entry in entries:
+        mineral, _, confidence = entry.replace("：", ":").partition(":")
+        candidates.append("%s（置信度 %s）" % (mineral, confidence) if confidence else mineral)
+        for code, (name, rules) in MINERAL_GUIDE.items():
+            if mineral.casefold() in (code.casefold(), name):
+                guides.append("%s %s：%s" % (code, name, "；".join(rules)))
+                break
+    return "、".join(candidates), guides
+
+
+def reference_prompt(a):
+    candidates, guides = mineral_guidance(a.prelim_minerals or "")
+    mode = a.ref_mode or "none"
+    mode_note = ("有镜下原图，按照片对齐布局" if mode == "photo-guided"
+                 else "未提供布局参照，缺少照片依据的布局和细节留空")
+    return "\n".join([
+        "以下要求优先于前文的通用绘图说明；实测前保留比例尺占位。",
+        "原图参照模式：%s（%s）" % (mode, mode_note),
+        "初步候选（初步推断，待核）：%s" % (candidates or "未提供"),
+        "岩石结构：%s" % (a.rock_texture or "未提供"),
+        "岩石构造：%s" % (a.rock_structure or "未提供"),
+        *ANTI_DRIFT,
+        *guides,
+    ])
+
+
 def _human(v):
     if v >= 1000:
         t = "%.1f" % (v / 1000.0)
@@ -70,6 +132,8 @@ def _human(v):
 
 
 def scale_text(mm):
+    if mm is None:
+        return "scale bar placeholder pending measurement", "待实测比例尺占位"
     s = str(mm).strip()
     try:
         v = float(s)
@@ -168,6 +232,10 @@ BUILDERS = {
 
 
 def print_list():
+    print("常见造岩矿物正投影黑白线稿规范（只画实见特征）：")
+    for code, (name, rules) in MINERAL_GUIDE.items():
+        print("  %s %s：%s" % (code, name, "；".join(rules)))
+    print()
     print("可用图种（--kind）：")
     for k in ("specimen", "section", "fossil", "outcrop"):
         print("  %-9s %s" % (k, KINDS[k]))
@@ -191,9 +259,16 @@ def main(argv=None):
     p.add_argument("--mag", default="", help="放大倍数，留空表示待本人填")
     p.add_argument("--view", default="正视", help="化石定向视图")
     p.add_argument("--extra", default="", help="附加要求，原样追加到正向提示词")
+    p.add_argument("--prelim-minerals", help="初步矿物候选，可带置信度，用逗号或空格分隔")
+    p.add_argument("--rock-texture", help="岩石结构")
+    p.add_argument("--rock-structure", help="岩石构造")
+    p.add_argument("--ref-mode", choices=["none", "photo-guided"], help="原图参照模式")
     a = p.parse_args(argv)
+    enhanced = any(value is not None for value in (
+        a.prelim_minerals, a.rock_texture, a.rock_structure, a.ref_mode,
+    ))
 
-    if a.scale_mm is None and not a.list:
+    if a.scale_mm is None and not a.list and not enhanced:
         a.scale_mm = {"section": "0.5", "outcrop": "1000"}.get(a.kind or "", "20")
 
     if a.list:
@@ -210,6 +285,11 @@ def main(argv=None):
         zh = zh + " " + a.extra
 
     neg = NEG_COMMON + NEG_BY_KIND[a.kind]
+    if enhanced:
+        requirements = reference_prompt(a)
+        en += "\n" + requirements
+        zh += "\n" + requirements
+        neg = [term for term in neg if term not in {"watermark", "flat orthographic"}]
 
     print("图种: %s" % a.kind)
     print(KINDS[a.kind])
@@ -224,7 +304,10 @@ def main(argv=None):
     print(", ".join(neg))
     print("")
     print("--- 参考图参数 ---")
-    print("图生图重绘强度 0.35-0.5；参考图先去背景（只留标本/视域圆），薄片裁剪到视域边界。")
+    if enhanced and a.ref_mode != "photo-guided":
+        print("无原图布局参照。")
+    else:
+        print("图生图重绘强度 0.35-0.5；参考图先去背景（只留标本/视域圆），薄片裁剪到视域边界。")
     print("一次只出一种图种。")
     print("")
     print("--- 出图后核验（8 项，配 scripts/sketch_check.py）---")
